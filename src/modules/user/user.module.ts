@@ -1,15 +1,17 @@
-import { ProfileSyncService } from './profile-sync.service';
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+
 import {
   ProfileSyncState,
   ProfileSyncStateSchema,
 } from '../../schemas/profile-sync-state.schema';
-import { Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from '../../schemas/user.schema';
-import { UserController } from './user.controller';
+import { ProfileSyncRepository } from './profile-sync.repository';
+import { ProfileSyncService } from './profile-sync.service';
 import { UserProfileSyncConsumer } from './user-profile-sync.consumer';
+import { UserController } from './user.controller';
+import { UserRepository } from './user.repository';
 import { UserService } from './user.service';
-import { GatewayIdentityGuard } from '../../common/guards/gateway-identity.guard';
 
 @Module({
   imports: [
@@ -20,10 +22,11 @@ import { GatewayIdentityGuard } from '../../common/guards/gateway-identity.guard
   ],
   controllers: [UserController],
   providers: [
+    ProfileSyncRepository,
     ProfileSyncService,
+    UserRepository,
     UserService,
     UserProfileSyncConsumer,
-    GatewayIdentityGuard,
   ],
 })
 export class UserModule {}

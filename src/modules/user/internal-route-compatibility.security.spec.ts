@@ -1,6 +1,7 @@
-import { GUARDS_METADATA } from '@nestjs/common/constants';
-import { GATEWAY_ROLES_KEY } from '../../common/decorators/gateway-roles.decorator';
-import { GatewayIdentityGuard } from '../../common/guards/gateway-identity.guard';
+import {
+  AUTHENTICATED_KEY,
+  ROLES_KEY,
+} from '../../common/decorators/access.decorator';
 import { UserController } from './user.controller';
 import type { UserService } from './user.service';
 
@@ -13,21 +14,17 @@ const controllerHandler = (name: string): object => {
   return handler;
 };
 
+const requiresIdentity = (name: string): boolean =>
+  Reflect.getMetadata(AUTHENTICATED_KEY, controllerHandler(name)) === true ||
+  Reflect.getMetadata(ROLES_KEY, controllerHandler(name)) !== undefined;
+
 describe('User internal route compatibility', () => {
   it('requires a signed identity for the directory batch with admin-dependent fields', () => {
-    const guards = Reflect.getMetadata(
-      GUARDS_METADATA,
-      controllerHandler('getDirectoryUsers'),
-    ) as unknown[];
-    expect(guards).toContain(GatewayIdentityGuard);
+    expect(requiresIdentity('getDirectoryUsers')).toBe(true);
   });
-  it('giữ lookup tương thích không yêu cầu chữ ký', () => {
-    const guards = Reflect.getMetadata(
-      GUARDS_METADATA,
-      controllerHandler('getInternalUser'),
-    ) as unknown[] | undefined;
 
-    expect(guards).toBeUndefined();
+  it('giữ lookup tương thích không yêu cầu chữ ký', () => {
+    expect(requiresIdentity('getInternalUser')).toBe(false);
   });
 
   it('lookup tương thích chỉ gọi profile công khai', async () => {
@@ -48,25 +45,20 @@ describe('User internal route compatibility', () => {
   });
 
   it('bắt buộc chữ ký cho profile đầy đủ của admin', () => {
-    const handler = controllerHandler('getInternalUserForAdmin');
-    const guards = Reflect.getMetadata(GUARDS_METADATA, handler) as unknown[];
-    const roles = Reflect.getMetadata(GATEWAY_ROLES_KEY, handler) as string[];
+    expect(
+      Reflect.getMetadata(
+        ROLES_KEY,
+        controllerHandler('getInternalUserForAdmin'),
+      ),
+    ).toEqual(['admin']);
+  });
 
-    expect(guards).toContain(GatewayIdentityGuard);
-    expect(roles).toEqual(['admin']);
+  it('bắt buộc chữ ký cho tra cứu theo id của người dùng', () => {
+    expect(requiresIdentity('getUser')).toBe(true);
   });
 
   it('bắt buộc chữ ký cho internal mutation', () => {
-    const createGuards = Reflect.getMetadata(
-      GUARDS_METADATA,
-      controllerHandler('createProfile'),
-    ) as unknown[];
-    const roleGuards = Reflect.getMetadata(
-      GUARDS_METADATA,
-      controllerHandler('updateInternalRole'),
-    ) as unknown[];
-
-    expect(createGuards).toContain(GatewayIdentityGuard);
-    expect(roleGuards).toContain(GatewayIdentityGuard);
+    expect(requiresIdentity('createProfile')).toBe(true);
+    expect(requiresIdentity('updateInternalRole')).toBe(true);
   });
 });

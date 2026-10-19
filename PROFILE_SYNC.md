@@ -1,5 +1,7 @@
 # Consumer đồng bộ profile từ Auth outbox
 
+Auth ghi event vào outbox trong PostgreSQL của Auth, cùng transaction với thay đổi tài khoản, rồi worker của Auth gửi sang queue này. Phía User (tài liệu dưới đây) vẫn dùng MongoDB.
+
 Consumer `user-profile-sync` nhận event có `version` hoặc `eventId` qua `ProfileSyncService`. Payload gồm `eventId`, ObjectId Auth dưới dạng `userId`, version nguyên dương, action CREATE/UPDATE_EMAIL/UPDATE_ROLE/DELETE. CREATE/UPDATE cần snapshot username/email/role đầy đủ.
 
 ## Nhất quán dữ liệu

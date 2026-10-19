@@ -1,25 +1,21 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { User, UserDocument } from '../../schemas/user.schema';
+
 import {
-  ProfileSyncState,
-  ProfileSyncStateDocument,
-} from '../../schemas/profile-sync-state.schema';
+  type ProfileSnapshot,
+  ProfileSyncRepository,
+} from './profile-sync.repository';
 
 export class InvalidProfileSyncMessage extends Error {}
 
+const ACTIONS = ['CREATE', 'UPDATE_EMAIL', 'UPDATE_ROLE', 'DELETE'];
+
+/** Kiểm tra sự kiện outbox từ Auth rồi giao cho repository ghi theo version. */
 @Injectable()
 export class ProfileSyncService implements OnModuleInit {
-  constructor(
-    @InjectModel(User.name) private readonly users: Model<UserDocument>,
-    @InjectModel(ProfileSyncState.name)
-    private readonly states: Model<ProfileSyncStateDocument>,
-  ) {}
+  constructor(private readonly profileSyncs: ProfileSyncRepository) {}
 
-  async onModuleInit(): Promise<void> {
-    await this.users.init();
-    await this.states.init();
+  onModuleInit(): Promise<void> {
+    return this.profileSyncs.ensureIndexes();
   }
 
   async handle(value: unknown): Promise<void> {
@@ -35,13 +31,13 @@ export class ProfileSyncService implements OnModuleInit {
       typeof version !== 'number' ||
       !Number.isSafeInteger(version) ||
       version < 1 ||
-      !['CREATE', 'UPDATE_EMAIL', 'UPDATE_ROLE', 'DELETE'].includes(action)
+      !ACTIONS.includes(action)
     ) {
       throw new InvalidProfileSyncMessage(
         'Invalid event identity/version/action',
       );
     }
-    const snapshot =
+    const snapshot: ProfileSnapshot | null =
       action === 'DELETE'
         ? null
         : {
@@ -49,41 +45,7 @@ export class ProfileSyncService implements OnModuleInit {
             email: requiredString(message.email),
             role: normalizeUserRole(message.role),
           };
-    await this.users.db.transaction(
-      async (session) => {
-        const state = await this.states
-          .findById(userId)
-          .session(session)
-          .lean()
-          .exec();
-        if (state && state.version >= version) return;
-        // Ghi version và profile chung transaction. Concurrent consumer gây write conflict
-        // sẽ retry transaction và đọc lại version mới nhất.
-        await this.states
-          .updateOne(
-            { _id: userId },
-            { $set: { version, eventId } },
-            { upsert: true, session },
-          )
-          .exec();
-        if (!snapshot) {
-          await this.users.deleteOne({ _id: userId }, { session }).exec();
-        } else {
-          // Snapshot đầy đủ xử lý được UPDATE tới trước CREATE, giữ username đã chỉnh ở User.
-          await this.users
-            .updateOne(
-              { _id: userId },
-              {
-                $set: { email: snapshot.email, role: snapshot.role },
-                $setOnInsert: { username: snapshot.username },
-              },
-              { upsert: true, session, runValidators: true },
-            )
-            .exec();
-        }
-      },
-      { writeConcern: { w: 'majority' } },
-    );
+    await this.profileSyncs.apply({ userId, eventId, version, snapshot });
   }
 }
 
@@ -93,7 +55,7 @@ function requiredString(value: unknown): string {
   return value;
 }
 
-function normalizeUserRole(role: unknown): 'admin' | 'user' {
+export function normalizeUserRole(role: unknown): 'admin' | 'user' {
   return typeof role === 'string' && role.trim().toLowerCase() === 'admin'
     ? 'admin'
     : 'user';

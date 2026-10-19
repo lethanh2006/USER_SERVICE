@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   Injectable,
   Logger,
@@ -11,10 +12,10 @@ import {
   SAFE_REQUEST_ID,
 } from '@nrapp/observability';
 import * as amqp from 'amqplib';
-import { randomUUID } from 'node:crypto';
-import { InvalidProfileSyncMessage } from '../user/profile-sync.service';
-import { toError } from '../../common/utils/error.util';
+
 import { appLogger } from '../../common/logging/logger';
+import { toError } from '../../common/utils/error.util';
+import { InvalidProfileSyncMessage } from '../user/profile-sync.service';
 
 export interface RabbitMessageMetadata {
   queueName: string;

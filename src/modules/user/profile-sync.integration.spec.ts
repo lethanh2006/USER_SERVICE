@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Connection, createConnection, Model, Types } from 'mongoose';
-import { User, UserDocument, UserSchema } from '../../schemas/user.schema';
+
 import {
   ProfileSyncState,
   ProfileSyncStateDocument,
   ProfileSyncStateSchema,
 } from '../../schemas/profile-sync-state.schema';
+import { User, UserDocument, UserSchema } from '../../schemas/user.schema';
+import { ProfileSyncRepository } from './profile-sync.repository';
 import { ProfileSyncService } from './profile-sync.service';
 
 const integration = process.env.OUTBOX_TEST_MONGO_URL
@@ -38,7 +40,7 @@ integration('User sync với MongoDB replica set thật', () => {
       ProfileSyncState.name,
       ProfileSyncStateSchema,
     );
-    service = new ProfileSyncService(users, states);
+    service = new ProfileSyncService(new ProfileSyncRepository(users, states));
     await service.onModuleInit();
   }, 30000);
   afterEach(() => jest.restoreAllMocks());

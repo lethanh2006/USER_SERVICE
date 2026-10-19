@@ -1,13 +1,12 @@
 import { Global, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
-import { GatewaySignatureService } from '../common/security/gateway-signature.service';
+
 import { GlobalExceptionFilter } from '../common/filters/global-exception.filter';
+import { LoggerLifecycleService } from '../common/logging/logger';
+import { StructuredLoggerService } from '../common/logging/structured-logger.service';
 import { RequestIdMiddleware } from '../common/middleware/request-id.middleware';
-import {
-  LoggerLifecycleService,
-  StructuredLoggerService,
-} from '../common/logging/logger';
+import { GatewaySignatureService } from '../common/security/gateway-signature.service';
 
 @Global()
 @Module({
@@ -16,10 +15,7 @@ import {
     StructuredLoggerService,
     GatewaySignatureService,
     LoggerLifecycleService,
-    {
-      provide: APP_FILTER,
-      useClass: GlobalExceptionFilter,
-    },
+    { provide: APP_FILTER, useClass: GlobalExceptionFilter },
   ],
   exports: [StructuredLoggerService, GatewaySignatureService],
 })

@@ -9,31 +9,38 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+
+import { Authenticated, Roles } from '../../common/decorators/access.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { UserPayloadGuard } from '../../common/guards/user-payload.guard';
-import { GatewayIdentityGuard } from '../../common/guards/gateway-identity.guard';
-import { GatewayRoles } from '../../common/decorators/gateway-roles.decorator';
+import { Role } from '../../common/enums/role.enum';
+import { RolesGuard } from '../../common/guards/roles.guard';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { CreateProfileDto } from './dto/create-profile.dto';
+import { PublicUsersQueryDto } from './dto/public-users-query.dto';
 import { UpdateNameDto } from './dto/update-name.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
-import { PublicUsersQueryDto } from './dto/public-users-query.dto';
 import { UserService } from './user.service';
 
+/**
+ * Hồ sơ và danh bạ người dùng. Nhóm `internal/*` dành cho các service khác tra cứu; các route
+ * còn lại do người dùng đã đăng nhập gọi qua Gateway.
+ */
 @Controller('api/user')
+@UseGuards(RolesGuard)
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
   @Post('internal/create-profile')
-  @UseGuards(GatewayIdentityGuard)
-  @GatewayRoles('admin')
+  @Roles(Role.ADMIN)
   createProfile(@Body() dto: CreateProfileDto) {
     return this.userService.createProfile(dto);
   }
 
+  /**
+   * Auth, Chat và Todo còn dùng route tương thích này. Chỉ trả dữ liệu danh bạ công khai;
+   * profile đầy đủ phải đi qua route admin có chữ ký.
+   */
   @Get('internal/:id')
-  // Auth/Chat/Todo còn dùng route tương thích này. Chỉ trả dữ liệu
-  // danh bạ công khai; profile đầy đủ phải đi qua route admin có chữ ký.
   getInternalUser(@Param('id') id: string) {
     return this.userService.getPublicUserById(id);
   }
@@ -46,7 +53,7 @@ export class UserController {
 
   @Post('internal/directory-batch')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(GatewayIdentityGuard)
+  @Authenticated()
   getDirectoryUsers(
     @Body() query: PublicUsersQueryDto,
     @CurrentUser() viewer: AuthenticatedUser,
@@ -55,40 +62,38 @@ export class UserController {
   }
 
   @Get('internal/admin/:id')
-  @UseGuards(GatewayIdentityGuard)
-  @GatewayRoles('admin')
+  @Roles(Role.ADMIN)
   getInternalUserForAdmin(@Param('id') id: string) {
     return this.userService.getUserById(id);
   }
 
   @Patch('internal/:id/role')
-  @UseGuards(GatewayIdentityGuard)
-  @GatewayRoles('admin')
+  @Roles(Role.ADMIN)
   updateInternalRole(@Param('id') id: string, @Body() dto: UpdateRoleDto) {
     return this.userService.updateRole(id, dto);
   }
 
   @Get('me')
-  @UseGuards(GatewayIdentityGuard)
+  @Authenticated()
   getMyProfile(@CurrentUser() user: AuthenticatedUser) {
     return this.userService.getMyProfile(user._id);
   }
 
   @Get('user/all')
-  @UseGuards(GatewayIdentityGuard)
+  @Authenticated()
   getAllUsers(@CurrentUser() user: AuthenticatedUser) {
     return this.userService.getAllUsers(user);
   }
 
   @Get('user/:id')
-  @UseGuards(UserPayloadGuard)
+  @Authenticated()
   getUser(@Param('id') id: string) {
     return this.userService.getPublicUserById(id);
   }
 
   @Post('update/user')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(GatewayIdentityGuard)
+  @Authenticated()
   updateName(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: UpdateNameDto,

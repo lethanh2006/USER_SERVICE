@@ -1,49 +1,39 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
-import { ConnectionStates, type Connection } from 'mongoose';
+import { type Connection, ConnectionStates } from 'mongoose';
+
 import { RabbitMQService } from '../rabbitmq/rabbitmq.service';
 
-export interface UserHealth {
+export interface Health {
   status: 'ok' | 'error';
   service: 'user';
-  dependencies?: {
-    mongodb: 'up' | 'down';
-    rabbitmq: 'up' | 'down';
-  };
+  dependencies?: Record<string, 'up' | 'down'>;
 }
 
 @Injectable()
 export class HealthService {
   constructor(
-    @InjectConnection() private readonly mongoConnection: Connection,
-    private readonly rabbitMQService: RabbitMQService,
+    @InjectConnection() private readonly mongo: Connection,
+    private readonly rabbitMQ: RabbitMQService,
   ) {}
 
-  getLiveness(): UserHealth {
+  getLiveness(): Health {
     return { status: 'ok', service: 'user' };
   }
 
-  getReadiness(): UserHealth {
-    const dependencies = {
+  getReadiness(): Health {
+    const dependencies: Record<string, 'up' | 'down'> = {
       mongodb:
-        this.mongoConnection.readyState === ConnectionStates.connected
-          ? ('up' as const)
-          : ('down' as const),
-      rabbitmq: this.rabbitMQService.isReady()
-        ? ('up' as const)
-        : ('down' as const),
+        this.mongo.readyState === ConnectionStates.connected ? 'up' : 'down',
+      rabbitmq: this.rabbitMQ.isReady() ? 'up' : 'down',
     };
-    const result: UserHealth = {
-      status: Object.values(dependencies).every((value) => value === 'up')
-        ? 'ok'
-        : 'error',
+    const ready = Object.values(dependencies).every((state) => state === 'up');
+    const result: Health = {
+      status: ready ? 'ok' : 'error',
       service: 'user',
       dependencies,
     };
-
-    if (result.status === 'error') {
-      throw new ServiceUnavailableException(result);
-    }
+    if (!ready) throw new ServiceUnavailableException(result);
     return result;
   }
 }

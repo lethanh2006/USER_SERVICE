@@ -1,4 +1,5 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
+
 import { RabbitMQService } from '../rabbitmq/rabbitmq.service';
 import { ProfileSyncService } from './profile-sync.service';
 import { UserService } from './user.service';
