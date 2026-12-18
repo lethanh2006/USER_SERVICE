@@ -58,12 +58,6 @@ export class UserService implements OnModuleInit {
     return { user };
   }
 
-  async getUsersByIds(ids: string[]) {
-    if (ids.length === 0) return { users: [] };
-    const users = await this.users.findByIds(ids);
-    return { users: users.map(({ _id, username }) => ({ _id, username })) };
-  }
-
   async updateName(userId: string, dto: UpdateNameDto) {
     const user = dto.username
       ? await this.users.setUsername(userId, dto.username)

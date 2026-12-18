@@ -33,16 +33,6 @@ function createRepository() {
 describe('UserRepository', () => {
   const id = '507f1f77bcf86cd799439011';
 
-  it('findByIds chỉ truy vấn đúng các id và chỉ chọn id, tên', async () => {
-    const { repository, model, chain } = createRepository();
-    chain.exec.mockResolvedValue([]);
-
-    await repository.findByIds([id]);
-
-    expect(model.find).toHaveBeenCalledWith({ _id: { $in: [id] } });
-    expect(chain.select).toHaveBeenCalledWith({ _id: 1, username: 1 });
-  });
-
   it('listAll chỉ chọn id, tên và sắp theo tên rồi _id', async () => {
     const { repository, chain } = createRepository();
     chain.exec.mockResolvedValue([]);

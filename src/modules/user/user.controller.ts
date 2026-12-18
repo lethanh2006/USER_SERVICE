@@ -16,13 +16,12 @@ import { Role } from '../../common/enums/role.enum';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { CreateProfileDto } from './dto/create-profile.dto';
-import { PublicUsersQueryDto } from './dto/public-users-query.dto';
 import { UpdateNameDto } from './dto/update-name.dto';
 import { UserService } from './user.service';
 
 /**
- * Hồ sơ (username) và danh bạ người dùng. Nhóm `internal/*` dành cho Gateway và các service khác;
- * các route còn lại do người dùng đã đăng nhập gọi qua Gateway.
+ * Hồ sơ (username) và danh bạ người dùng. Chỉ Gateway gọi: nhóm `internal/*` cho việc tạo, xóa
+ * hồ sơ và xem hồ sơ đầy đủ của admin; các route còn lại do người dùng đã đăng nhập gọi qua Gateway.
  */
 @Controller('api/user')
 @UseGuards(RolesGuard)
@@ -37,29 +36,6 @@ export class UserController {
     @Body() dto: CreateProfileDto,
   ) {
     return this.userService.createProfile(user._id, dto);
-  }
-
-  /**
-   * Auth, Chat và Todo còn dùng route tương thích này. Chỉ trả dữ liệu danh bạ công khai;
-   * profile đầy đủ phải đi qua route admin có chữ ký.
-   */
-  @Get('internal/:id')
-  getInternalUser(@Param('id') id: string) {
-    return this.userService.getPublicUserById(id);
-  }
-
-  @Post('internal/public-batch')
-  @HttpCode(HttpStatus.OK)
-  getPublicUsers(@Body() query: PublicUsersQueryDto) {
-    return this.userService.getUsersByIds(query.ids);
-  }
-
-  /** Todo còn gọi route này; giờ trả cùng dữ liệu với `public-batch`. */
-  @Post('internal/directory-batch')
-  @HttpCode(HttpStatus.OK)
-  @Authenticated()
-  getDirectoryUsers(@Body() query: PublicUsersQueryDto) {
-    return this.userService.getUsersByIds(query.ids);
   }
 
   @Get('internal/admin/:id')

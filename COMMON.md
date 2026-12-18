@@ -15,7 +15,7 @@ Luồng HTTP: `main.ts` khởi động `AppModule` → `CoreModule` đăng ký m
 
 `GatewayIdentityGuard` kiểm tra chữ ký, identity và role trước khi gán `request.user`; mọi route cần identity (kể cả `GET api/user/user/:id`) dùng chung guard này nên gọi thẳng vào User mà không có chữ ký sẽ bị 401. Các route tương thích trả profile công khai vẫn theo cấu hình guard hiện tại trong controller.
 
-Nghiệp vụ nằm ở `modules/user`; mọi truy vấn MongoDB nằm trong `user.repository.ts` (schema ở `schemas/`), bộ nhớ đệm hồ sơ dùng `ReadCache` ở `common/utils/read-cache.ts`. Gateway tạo hồ sơ qua `POST internal/create-profile` ngay sau khi Auth đăng ký và mỗi lần đăng nhập (chỉ tạo khi chưa có), xóa qua `DELETE internal/:id` sau khi Auth xóa tài khoản.
+Nghiệp vụ nằm ở `modules/user`; mọi truy vấn MongoDB nằm trong `user.repository.ts` (schema ở `schemas/`), bộ nhớ đệm hồ sơ dùng `ReadCache` ở `common/utils/read-cache.ts`. Gateway tạo hồ sơ qua `POST internal/create-profile` ngay sau khi Auth đăng ký và mỗi lần đăng nhập (chỉ tạo khi chưa có), xóa qua `DELETE internal/:id` sau khi Auth xóa tài khoản. Chỉ Gateway gọi User: Auth, Chat, Todo và Workschedule không gọi sang nữa, nên các route tương thích `GET internal/:id`, `POST internal/public-batch` và `POST internal/directory-batch` đã bỏ.
 
 Logger dùng `@nrapp/observability` trong repo Logger để xuất log và nối log theo request ID. Test đặt cạnh file được kiểm tra; chỉ tạo thư mục khi service thực sự cần.
 

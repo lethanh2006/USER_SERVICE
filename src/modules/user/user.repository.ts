@@ -61,14 +61,6 @@ export class UserRepository {
     return this.model.findById(id).select(PUBLIC_FIELDS).lean().exec();
   }
 
-  findByIds(ids: string[]) {
-    return this.model
-      .find({ _id: { $in: ids } })
-      .select(PUBLIC_FIELDS)
-      .lean()
-      .exec();
-  }
-
   /** Toàn bộ người dùng theo tên; danh bạ nội bộ nên chưa phân trang. */
   listAll() {
     return this.model
