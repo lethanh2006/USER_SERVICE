@@ -71,10 +71,10 @@ describe('UserService', () => {
     users.findLeanById.mockResolvedValue(null);
 
     await expect(service.getMyProfile(userId)).rejects.toMatchObject({
-      status: 404,
+      code: 'PROFILE_NOT_FOUND',
     });
     await expect(service.getMyProfile(userId)).rejects.toMatchObject({
-      status: 404,
+      code: 'PROFILE_NOT_FOUND',
     });
     expect(users.findLeanById).toHaveBeenCalledTimes(2);
   });
@@ -112,7 +112,7 @@ describe('UserService', () => {
 
       await expect(
         service.updateName(userId, { username: '' }),
-      ).rejects.toMatchObject({ status: 404 });
+      ).rejects.toMatchObject({ code: 'PROFILE_NOT_FOUND' });
     });
   });
 
@@ -123,7 +123,7 @@ describe('UserService', () => {
     users.createIfMissing.mockResolvedValue(profile);
 
     await expect(service.getMyProfile(userId)).rejects.toMatchObject({
-      status: 404,
+      code: 'PROFILE_NOT_FOUND',
     });
     await expect(
       service.createProfile(userId, { username: 'An' }),
@@ -157,7 +157,7 @@ describe('UserService', () => {
 
       await expect(
         service.deleteProfile(userId, { _id: 'other-id', role: 'user' }),
-      ).rejects.toMatchObject({ status: 403 });
+      ).rejects.toMatchObject({ code: 'PROFILE_DELETE_FORBIDDEN' });
       expect(users.deleteById).not.toHaveBeenCalled();
     });
   });

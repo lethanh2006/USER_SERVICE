@@ -1,11 +1,7 @@
-import {
-  HttpException,
-  HttpStatus,
-  Injectable,
-  type OnModuleInit,
-} from '@nestjs/common';
+import { Injectable, type OnModuleInit } from '@nestjs/common';
 
 import { Role } from '../../common/enums/role.enum';
+import { AppException } from '../../common/errors/app.exception';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { StructuredLoggerService } from '../../common/logging/structured-logger.service';
 import { ReadCache } from '../../common/utils/read-cache';
@@ -50,7 +46,7 @@ export class UserService implements OnModuleInit {
       async () => {
         const profile = await this.users.findLeanById(userId);
         if (!profile) {
-          throw this.httpError(HttpStatus.NOT_FOUND, 'User not found.');
+          throw new AppException('PROFILE_NOT_FOUND');
         }
         return profile;
       },
@@ -63,7 +59,7 @@ export class UserService implements OnModuleInit {
       ? await this.users.setUsername(userId, dto.username)
       : await this.users.findLeanById(userId);
     if (!user) {
-      throw this.httpError(HttpStatus.NOT_FOUND, 'User not found.');
+      throw new AppException('PROFILE_NOT_FOUND');
     }
     if (dto.username) this.profileReads.invalidate();
 
@@ -80,7 +76,7 @@ export class UserService implements OnModuleInit {
   async getUserById(userId: string) {
     const user = await this.users.findLeanById(userId);
     if (!user) {
-      throw this.httpError(HttpStatus.NOT_FOUND, 'User not found.');
+      throw new AppException('PROFILE_NOT_FOUND');
     }
     return { user };
   }
@@ -88,7 +84,7 @@ export class UserService implements OnModuleInit {
   async getPublicUserById(userId: string) {
     const user = await this.users.findPublicById(userId);
     if (!user) {
-      throw this.httpError(HttpStatus.NOT_FOUND, 'User not found.');
+      throw new AppException('PROFILE_NOT_FOUND');
     }
     return {
       user: {
@@ -101,17 +97,10 @@ export class UserService implements OnModuleInit {
   /** Chủ hồ sơ hoặc admin mới được xóa; không có hồ sơ cũng coi là xong. */
   async deleteProfile(userId: string, viewer: AuthenticatedUser) {
     if (viewer._id !== userId && viewer.role?.toLowerCase() !== Role.ADMIN) {
-      throw this.httpError(
-        HttpStatus.FORBIDDEN,
-        'Only the owner or an admin can delete this profile.',
-      );
+      throw new AppException('PROFILE_DELETE_FORBIDDEN');
     }
     await this.users.deleteById(userId);
     this.profileReads.invalidate();
     return { message: 'User profile deleted.' };
-  }
-
-  private httpError(status: HttpStatus, message: string): HttpException {
-    return new HttpException({ message }, status);
   }
 }
