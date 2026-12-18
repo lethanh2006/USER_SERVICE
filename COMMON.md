@@ -26,5 +26,3 @@ MongoDB, collection `users`: mỗi hồ sơ chỉ có `username` (cộng `create
 một màn hình cần cả hai (`/api/user/me`, danh bạ admin). Khi khởi động, service gỡ email,
 role và chỉ mục unique `email_1` mà outbox cũ để lại (`UserRepository.dropAuthCopies`); chạy
 lại không đổi gì. Collection `user_profile_sync_states` của bản cũ không còn ai đọc.
-
-Đánh giá đầy đủ và các quyết định đang chờ: [docs/DATA_STORES.md](../docs/DATA_STORES.md).
