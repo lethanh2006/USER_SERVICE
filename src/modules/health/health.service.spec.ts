@@ -1,36 +1,29 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import type { Connection } from 'mongoose';
 
-import type { RabbitMQService } from '../rabbitmq/rabbitmq.service';
 import { HealthService } from './health.service';
 
 describe('HealthService', () => {
-  const build = (mongo: boolean, rabbitmq: boolean) =>
-    new HealthService(
-      { readyState: mongo ? 1 : 0 } as unknown as Connection,
-      { isReady: () => rabbitmq } as unknown as RabbitMQService,
-    );
+  const withMongo = (readyState: number) =>
+    new HealthService({ readyState } as unknown as Connection);
 
   it('liveness luôn ok', () => {
-    expect(build(false, false).getLiveness()).toEqual({
+    expect(withMongo(0).getLiveness()).toEqual({
       status: 'ok',
       service: 'user',
     });
   });
 
-  it('ready khi MongoDB và RabbitMQ đều hoạt động', () => {
-    expect(build(true, true).getReadiness()).toEqual({
+  it('ready khi MongoDB đã kết nối', () => {
+    expect(withMongo(1).getReadiness()).toEqual({
       status: 'ok',
       service: 'user',
-      dependencies: { mongodb: 'up', rabbitmq: 'up' },
+      dependencies: { mongodb: 'up' },
     });
   });
 
-  it.each([
-    [false, true],
-    [true, false],
-  ])('trả 503 khi mongo=%s, rabbitmq=%s', (mongo, rabbitmq) => {
-    expect(() => build(mongo, rabbitmq).getReadiness()).toThrow(
+  it('trả 503 khi MongoDB chưa kết nối', () => {
+    expect(() => withMongo(0).getReadiness()).toThrow(
       ServiceUnavailableException,
     );
   });

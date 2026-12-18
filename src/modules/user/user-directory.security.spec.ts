@@ -5,17 +5,6 @@ import type { UserRepository } from './user.repository';
 import { UserService } from './user.service';
 
 describe('User directory security', () => {
-  function createService() {
-    const users = { listAll: jest.fn().mockResolvedValue([]) };
-    return {
-      service: new UserService(
-        users as unknown as UserRepository,
-        {} as StructuredLoggerService,
-      ),
-      users,
-    };
-  }
-
   it('bắt buộc chữ ký Gateway cho danh bạ', () => {
     const handler = Object.getOwnPropertyDescriptor(
       UserController.prototype,
@@ -25,19 +14,15 @@ describe('User directory security', () => {
     expect(Reflect.getMetadata(AUTHENTICATED_KEY, handler)).toBe(true);
   });
 
-  it('chỉ admin nhận email và vai trò', async () => {
-    const { service, users } = createService();
+  it('mọi người xem nhận cùng danh bạ id và tên; email, vai trò do Gateway ghép từ Auth', async () => {
+    const rows = [{ _id: 'user-id', username: 'An' }];
+    const users = { listAll: jest.fn().mockResolvedValue(rows) };
+    const service = new UserService(
+      users as unknown as UserRepository,
+      {} as StructuredLoggerService,
+    );
 
-    await service.getAllUsers({ _id: 'admin-id', role: 'ADMIN' });
-
-    expect(users.listAll).toHaveBeenCalledWith('directory');
-  });
-
-  it.each(['user'])('ẩn email và vai trò khỏi %s', async (role) => {
-    const { service, users } = createService();
-
-    await service.getAllUsers({ _id: 'viewer-id', role });
-
-    expect(users.listAll).toHaveBeenCalledWith('public');
+    await expect(service.getAllUsers()).resolves.toEqual({ users: rows });
+    expect(users.listAll).toHaveBeenCalledWith();
   });
 });

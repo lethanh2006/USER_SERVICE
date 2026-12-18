@@ -3,16 +3,11 @@ import { Document } from 'mongoose';
 
 export type UserDocument = User & Document;
 
+/** Hồ sơ hiển thị; `_id` trùng id tài khoản ở Auth, nơi giữ email và vai trò. */
 @Schema({ timestamps: true, collection: 'users' })
 export class User {
   @Prop({ required: true })
   username!: string;
-
-  @Prop({ required: true, unique: true })
-  email!: string;
-
-  @Prop({ required: true, default: 'user', enum: ['admin', 'user'] })
-  role!: string;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

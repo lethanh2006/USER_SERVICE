@@ -17,13 +17,13 @@ describe('Public directory batch', () => {
     ).toEqual([]);
   });
 
-  it('chỉ trả trường công khai và không truy vấn khi danh sách rỗng', async () => {
+  it('chỉ trả id và tên, không truy vấn khi danh sách rỗng', async () => {
     const users = {
       findByIds: jest.fn().mockResolvedValue([
         {
           _id: id,
           username: 'Public name',
-          email: 'private@example.com',
+          email: 'stale@example.com',
           role: 'admin',
         },
       ]),
@@ -32,33 +32,11 @@ describe('Public directory batch', () => {
       users as unknown as UserRepository,
       {} as StructuredLoggerService,
     );
-    await expect(service.getPublicUsers([id])).resolves.toEqual({
+    await expect(service.getUsersByIds([id])).resolves.toEqual({
       users: [{ _id: id, username: 'Public name' }],
     });
-    expect(users.findByIds).toHaveBeenCalledWith([id], 'public');
-    await expect(service.getPublicUsers([])).resolves.toEqual({ users: [] });
+    expect(users.findByIds).toHaveBeenCalledWith([id]);
+    await expect(service.getUsersByIds([])).resolves.toEqual({ users: [] });
     expect(users.findByIds).toHaveBeenCalledTimes(1);
-  });
-
-  it('chỉ admin đã xác thực mới nhận trường riêng tư của danh bạ', async () => {
-    const row = {
-      _id: id,
-      username: 'Public name',
-      email: 'private@example.com',
-      role: 'user',
-    };
-    const users = { findByIds: jest.fn().mockResolvedValue([row]) };
-    const service = new UserService(
-      users as unknown as UserRepository,
-      {} as StructuredLoggerService,
-    );
-    await expect(
-      service.getDirectoryUsers([id], { _id: id, role: 'admin' }),
-    ).resolves.toEqual({ users: [row] });
-    expect(users.findByIds).toHaveBeenLastCalledWith([id], 'directory');
-    await expect(
-      service.getDirectoryUsers([id], { _id: id, role: 'user' }),
-    ).resolves.toEqual({ users: [{ _id: id, username: 'Public name' }] });
-    expect(users.findByIds).toHaveBeenLastCalledWith([id], 'public');
   });
 });

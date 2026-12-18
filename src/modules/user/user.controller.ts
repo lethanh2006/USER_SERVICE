@@ -1,11 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
-  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -18,22 +18,25 @@ import type { AuthenticatedUser } from '../../common/interfaces/authenticated-us
 import { CreateProfileDto } from './dto/create-profile.dto';
 import { PublicUsersQueryDto } from './dto/public-users-query.dto';
 import { UpdateNameDto } from './dto/update-name.dto';
-import { UpdateRoleDto } from './dto/update-role.dto';
 import { UserService } from './user.service';
 
 /**
- * Hồ sơ và danh bạ người dùng. Nhóm `internal/*` dành cho các service khác tra cứu; các route
- * còn lại do người dùng đã đăng nhập gọi qua Gateway.
+ * Hồ sơ (username) và danh bạ người dùng. Nhóm `internal/*` dành cho Gateway và các service khác;
+ * các route còn lại do người dùng đã đăng nhập gọi qua Gateway.
  */
 @Controller('api/user')
 @UseGuards(RolesGuard)
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
+  /** Tạo hồ sơ cho chính người gọi nếu chưa có; Gateway ký thay tài khoản vừa đăng ký. */
   @Post('internal/create-profile')
-  @Roles(Role.ADMIN)
-  createProfile(@Body() dto: CreateProfileDto) {
-    return this.userService.createProfile(dto);
+  @Authenticated()
+  createProfile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateProfileDto,
+  ) {
+    return this.userService.createProfile(user._id, dto);
   }
 
   /**
@@ -48,17 +51,15 @@ export class UserController {
   @Post('internal/public-batch')
   @HttpCode(HttpStatus.OK)
   getPublicUsers(@Body() query: PublicUsersQueryDto) {
-    return this.userService.getPublicUsers(query.ids);
+    return this.userService.getUsersByIds(query.ids);
   }
 
+  /** Todo còn gọi route này; giờ trả cùng dữ liệu với `public-batch`. */
   @Post('internal/directory-batch')
   @HttpCode(HttpStatus.OK)
   @Authenticated()
-  getDirectoryUsers(
-    @Body() query: PublicUsersQueryDto,
-    @CurrentUser() viewer: AuthenticatedUser,
-  ) {
-    return this.userService.getDirectoryUsers(query.ids, viewer);
+  getDirectoryUsers(@Body() query: PublicUsersQueryDto) {
+    return this.userService.getUsersByIds(query.ids);
   }
 
   @Get('internal/admin/:id')
@@ -67,10 +68,14 @@ export class UserController {
     return this.userService.getUserById(id);
   }
 
-  @Patch('internal/:id/role')
-  @Roles(Role.ADMIN)
-  updateInternalRole(@Param('id') id: string, @Body() dto: UpdateRoleDto) {
-    return this.userService.updateRole(id, dto);
+  /** Chỉ chủ hồ sơ hoặc admin được xóa. */
+  @Delete('internal/:id')
+  @Authenticated()
+  deleteProfile(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.userService.deleteProfile(id, user);
   }
 
   @Get('me')
@@ -81,8 +86,8 @@ export class UserController {
 
   @Get('user/all')
   @Authenticated()
-  getAllUsers(@CurrentUser() user: AuthenticatedUser) {
-    return this.userService.getAllUsers(user);
+  getAllUsers() {
+    return this.userService.getAllUsers();
   }
 
   @Get('user/:id')

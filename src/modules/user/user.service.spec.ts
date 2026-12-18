@@ -6,13 +6,10 @@ describe('UserService', () => {
 
   function createService() {
     const users = {
+      dropAuthCopies: jest.fn(),
+      createIfMissing: jest.fn(),
       findLeanById: jest.fn(),
-      updateUsername: jest.fn(),
-      updateRole: jest.fn(),
-      exists: jest.fn(),
-      create: jest.fn(),
-      setEmail: jest.fn(),
-      setRole: jest.fn(),
+      setUsername: jest.fn(),
       deleteById: jest.fn(),
     };
     const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -50,12 +47,7 @@ describe('UserService', () => {
     });
     expect(users.findLeanById).toHaveBeenCalledTimes(1);
 
-    users.updateUsername.mockResolvedValue({
-      _id: userId,
-      username: 'updated',
-      email: 'tester@example.test',
-      role: 'user',
-    });
+    users.setUsername.mockResolvedValue({ _id: userId, username: 'updated' });
     await service.updateName(userId, { username: 'updated' });
 
     const updatedProfile = { _id: userId, username: 'updated' };
@@ -74,27 +66,25 @@ describe('UserService', () => {
     expect(users.findLeanById).toHaveBeenCalledTimes(3);
   });
 
-  it('báo 401 và không cache khi hồ sơ không còn', async () => {
+  it('báo 404 và không cache khi chưa có hồ sơ', async () => {
     const { service, users } = createService();
     users.findLeanById.mockResolvedValue(null);
 
     await expect(service.getMyProfile(userId)).rejects.toMatchObject({
-      status: 401,
+      status: 404,
     });
     await expect(service.getMyProfile(userId)).rejects.toMatchObject({
-      status: 401,
+      status: 404,
     });
     expect(users.findLeanById).toHaveBeenCalledTimes(2);
   });
 
   describe('updateName', () => {
-    it('đổi tên và trả về hồ sơ mới', async () => {
+    it('đặt tên (tạo hồ sơ nếu chưa có) và chỉ trả id, tên', async () => {
       const { service, users } = createService();
-      users.updateUsername.mockResolvedValue({
+      users.setUsername.mockResolvedValue({
         _id: userId,
         username: 'Mới',
-        email: 'a@example.test',
-        role: 'user',
         updatedAt: 'khong-tra-ve',
       });
 
@@ -102,121 +92,99 @@ describe('UserService', () => {
         service.updateName(userId, { username: 'Mới' }),
       ).resolves.toEqual({
         message: 'Username updated successfully.',
-        user: {
-          _id: userId,
-          username: 'Mới',
-          email: 'a@example.test',
-          role: 'user',
-        },
+        user: { _id: userId, username: 'Mới' },
       });
+      expect(users.setUsername).toHaveBeenCalledWith(userId, 'Mới');
     });
 
     it('không ghi gì khi tên rỗng nhưng vẫn trả hồ sơ hiện tại', async () => {
       const { service, users } = createService();
-      users.findLeanById.mockResolvedValue({
-        _id: userId,
-        username: 'Cũ',
-        email: 'a@example.test',
-        role: 'user',
-      });
+      users.findLeanById.mockResolvedValue({ _id: userId, username: 'Cũ' });
 
       await service.updateName(userId, { username: '' });
 
-      expect(users.updateUsername).not.toHaveBeenCalled();
+      expect(users.setUsername).not.toHaveBeenCalled();
     });
 
-    it('báo 404 khi không có hồ sơ', async () => {
+    it('báo 404 khi tên rỗng và chưa có hồ sơ', async () => {
       const { service, users } = createService();
-      users.updateUsername.mockResolvedValue(null);
+      users.findLeanById.mockResolvedValue(null);
 
       await expect(
-        service.updateName(userId, { username: 'Mới' }),
+        service.updateName(userId, { username: '' }),
       ).rejects.toMatchObject({ status: 404 });
     });
   });
 
-  describe('createProfile', () => {
-    it('từ chối khi hồ sơ đã tồn tại', async () => {
-      const { service, users } = createService();
-      users.exists.mockResolvedValue(true);
+  it('createProfile tạo cho chính người gọi, gọi lại không lỗi và xóa cache', async () => {
+    const { service, users } = createService();
+    const profile = { _id: userId, username: 'An' };
+    users.findLeanById.mockResolvedValue(null);
+    users.createIfMissing.mockResolvedValue(profile);
 
-      await expect(
-        service.createProfile({
-          userId,
-          username: 'a',
-          email: 'a@example.test',
-        }),
-      ).rejects.toMatchObject({ status: 400 });
-      expect(users.create).not.toHaveBeenCalled();
+    await expect(service.getMyProfile(userId)).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(
+      service.createProfile(userId, { username: 'An' }),
+    ).resolves.toEqual({ message: 'User profile is ready.', user: profile });
+    await expect(
+      service.createProfile(userId, { username: 'An' }),
+    ).resolves.toEqual({ message: 'User profile is ready.', user: profile });
+
+    expect(users.createIfMissing).toHaveBeenCalledWith(userId, 'An');
+    users.findLeanById.mockResolvedValue(profile);
+    await expect(service.getMyProfile(userId)).resolves.toEqual({
+      user: profile,
     });
   });
 
-  describe('handleProfileSync (định dạng cũ)', () => {
-    const metadata = { queueName: 'user-profile-sync' } as never;
-
-    it('CREATE tạo hồ sơ mới và bỏ qua khi đã có', async () => {
+  describe('deleteProfile', () => {
+    it.each([
+      ['chủ hồ sơ', { _id: userId, role: 'user' }],
+      ['admin', { _id: 'admin-id', role: 'ADMIN' }],
+    ])('%s được xóa', async (_who, viewer) => {
       const { service, users } = createService();
-      users.exists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-      const message = {
-        action: 'CREATE',
-        userId,
-        username: 'An',
-        email: 'an@example.test',
-        role: 'ADMIN',
-      };
 
-      await service.handleProfileSync(message, metadata);
-      await service.handleProfileSync(message, metadata);
-
-      expect(users.create).toHaveBeenCalledTimes(1);
-      expect(users.create).toHaveBeenCalledWith({
-        _id: userId,
-        username: 'An',
-        email: 'an@example.test',
-        role: 'admin',
+      await expect(service.deleteProfile(userId, viewer)).resolves.toEqual({
+        message: 'User profile deleted.',
       });
-    });
-
-    it('UPDATE_EMAIL và UPDATE_ROLE chỉ ghi khi hồ sơ còn tồn tại', async () => {
-      const { service, users, logger } = createService();
-      users.exists.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-
-      await service.handleProfileSync(
-        { action: 'UPDATE_EMAIL', userId, email: 'moi@example.test' },
-        metadata,
-      );
-      await service.handleProfileSync(
-        { action: 'UPDATE_ROLE', userId, role: 'admin' },
-        metadata,
-      );
-
-      expect(users.setEmail).toHaveBeenCalledWith(userId, 'moi@example.test');
-      expect(users.setRole).not.toHaveBeenCalled();
-      expect(logger.warn).toHaveBeenCalledWith(
-        'rabbitmq_message_rejected',
-        expect.objectContaining({ reason: 'profile_not_found' }),
-      );
-    });
-
-    it('DELETE xoá hồ sơ và bỏ qua action lạ', async () => {
-      const { service, users } = createService();
-
-      await service.handleProfileSync({ action: 'DELETE', userId }, metadata);
-      await service.handleProfileSync({ action: 'LA', userId }, metadata);
-
-      expect(users.deleteById).toHaveBeenCalledTimes(1);
       expect(users.deleteById).toHaveBeenCalledWith(userId);
     });
 
-    it('từ chối userId sai định dạng', async () => {
-      const { service } = createService();
+    it('người khác bị chặn 403 và không xóa gì', async () => {
+      const { service, users } = createService();
 
       await expect(
-        service.handleProfileSync(
-          { action: 'DELETE', userId: 'khong-hop-le' },
-          metadata,
-        ),
-      ).rejects.toThrow('Invalid userId');
+        service.deleteProfile(userId, { _id: 'other-id', role: 'user' }),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(users.deleteById).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('onModuleInit', () => {
+    it('ghi log khi đã gỡ bản sao email/role', async () => {
+      const { service, users, logger } = createService();
+      users.dropAuthCopies.mockResolvedValue({ profiles: 3, emailIndex: true });
+
+      await service.onModuleInit();
+
+      expect(logger.info).toHaveBeenCalledWith('user.auth_copies_dropped', {
+        profiles: 3,
+        emailIndex: true,
+      });
+    });
+
+    it('im lặng khi không còn gì để gỡ', async () => {
+      const { service, users, logger } = createService();
+      users.dropAuthCopies.mockResolvedValue({
+        profiles: 0,
+        emailIndex: false,
+      });
+
+      await service.onModuleInit();
+
+      expect(logger.info).not.toHaveBeenCalled();
     });
   });
 });

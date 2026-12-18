@@ -19,7 +19,7 @@ const requiresIdentity = (name: string): boolean =>
   Reflect.getMetadata(ROLES_KEY, controllerHandler(name)) !== undefined;
 
 describe('User internal route compatibility', () => {
-  it('requires a signed identity for the directory batch with admin-dependent fields', () => {
+  it('directory batch vẫn bắt buộc chữ ký như trước để Todo không phải đổi', () => {
     expect(requiresIdentity('getDirectoryUsers')).toBe(true);
   });
 
@@ -59,6 +59,6 @@ describe('User internal route compatibility', () => {
 
   it('bắt buộc chữ ký cho internal mutation', () => {
     expect(requiresIdentity('createProfile')).toBe(true);
-    expect(requiresIdentity('updateInternalRole')).toBe(true);
+    expect(requiresIdentity('deleteProfile')).toBe(true);
   });
 });

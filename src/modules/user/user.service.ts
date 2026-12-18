@@ -1,33 +1,26 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  type OnModuleInit,
+} from '@nestjs/common';
 
+import { Role } from '../../common/enums/role.enum';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { StructuredLoggerService } from '../../common/logging/structured-logger.service';
 import { ReadCache } from '../../common/utils/read-cache';
-import type { RabbitMessageMetadata } from '../rabbitmq/rabbitmq.service';
 import type { CreateProfileDto } from './dto/create-profile.dto';
 import type { UpdateNameDto } from './dto/update-name.dto';
-import type { UpdateRoleDto } from './dto/update-role.dto';
-import {
-  InvalidProfileSyncMessage,
-  normalizeUserRole,
-} from './profile-sync.service';
-import { type UserFields, UserRepository } from './user.repository';
-
-interface ProfileSyncMessage {
-  action?: unknown;
-  userId?: unknown;
-  username?: unknown;
-  email?: unknown;
-  role?: unknown;
-}
+import { UserRepository } from './user.repository';
 
 const PROFILE_CACHE_TTL_MS = 5_000;
 
-const fieldsFor = (viewer: AuthenticatedUser): UserFields =>
-  viewer.role?.toLowerCase() === 'admin' ? 'directory' : 'public';
-
+/**
+ * Hồ sơ hiển thị (username). Email và vai trò thuộc Auth; Gateway ghép hai bên khi một màn hình
+ * cần cả hai.
+ */
 @Injectable()
-export class UserService {
+export class UserService implements OnModuleInit {
   private readonly profileReads = new ReadCache<unknown>(PROFILE_CACHE_TTL_MS);
 
   constructor(
@@ -35,24 +28,18 @@ export class UserService {
     private readonly logger: StructuredLoggerService,
   ) {}
 
-  async createProfile(dto: CreateProfileDto) {
-    if (await this.users.exists(dto.userId)) {
-      throw this.httpError(
-        HttpStatus.BAD_REQUEST,
-        'User profile already exists.',
-      );
+  async onModuleInit(): Promise<void> {
+    const dropped = await this.users.dropAuthCopies();
+    if (dropped.profiles > 0 || dropped.emailIndex) {
+      this.logger.info('user.auth_copies_dropped', dropped);
     }
+  }
 
-    const user = await this.users.create({
-      _id: dto.userId,
-      username: dto.username,
-      email: dto.email,
-    });
+  /** Gateway gọi ngay sau khi Auth tạo tài khoản, và mỗi lần đăng nhập để bù lần tạo bị lỗi. */
+  async createProfile(userId: string, dto: CreateProfileDto) {
+    const user = await this.users.createIfMissing(userId, dto.username);
     this.profileReads.invalidate();
-    return {
-      message: 'User profile created successfully.',
-      user,
-    };
+    return { message: 'User profile is ready.', user };
   }
 
   async getMyProfile(userId: string) {
@@ -63,10 +50,7 @@ export class UserService {
       async () => {
         const profile = await this.users.findLeanById(userId);
         if (!profile) {
-          throw this.httpError(
-            HttpStatus.UNAUTHORIZED,
-            'Phiên đăng nhập không còn hợp lệ.',
-          );
+          throw this.httpError(HttpStatus.NOT_FOUND, 'User not found.');
         }
         return profile;
       },
@@ -74,26 +58,15 @@ export class UserService {
     return { user };
   }
 
-  getPublicUsers(ids: string[]) {
-    return this.getDirectoryUsers(ids, { _id: '', role: 'user' });
-  }
-
-  async getDirectoryUsers(ids: string[], viewer: AuthenticatedUser) {
+  async getUsersByIds(ids: string[]) {
     if (ids.length === 0) return { users: [] };
-    const fields = fieldsFor(viewer);
-    const users = await this.users.findByIds(ids, fields);
-    return {
-      users: users.map(({ _id, username, email, role }) =>
-        fields === 'directory'
-          ? { _id, username, email, role }
-          : { _id, username },
-      ),
-    };
+    const users = await this.users.findByIds(ids);
+    return { users: users.map(({ _id, username }) => ({ _id, username })) };
   }
 
   async updateName(userId: string, dto: UpdateNameDto) {
     const user = dto.username
-      ? await this.users.updateUsername(userId, dto.username)
+      ? await this.users.setUsername(userId, dto.username)
       : await this.users.findLeanById(userId);
     if (!user) {
       throw this.httpError(HttpStatus.NOT_FOUND, 'User not found.');
@@ -102,17 +75,12 @@ export class UserService {
 
     return {
       message: 'Username updated successfully.',
-      user: {
-        _id: user._id,
-        username: user.username,
-        email: user.email,
-        role: user.role,
-      },
+      user: { _id: user._id, username: user.username },
     };
   }
 
-  async getAllUsers(viewer: AuthenticatedUser) {
-    return { users: await this.users.listAll(fieldsFor(viewer)) };
+  async getAllUsers() {
+    return { users: await this.users.listAll() };
   }
 
   async getUserById(userId: string) {
@@ -136,110 +104,17 @@ export class UserService {
     };
   }
 
-  async updateRole(userId: string, dto: UpdateRoleDto) {
-    const user = await this.users.updateRole(userId, dto.role);
-    if (!user) {
-      throw this.httpError(HttpStatus.NOT_FOUND, 'User profile not found.');
-    }
-    this.profileReads.invalidate();
-    return {
-      message: 'User role updated successfully.',
-      user,
-    };
-  }
-
-  /** Xử lý tin nhắn định dạng cũ (chưa có version/eventId), còn được nhận để tương thích. */
-  async handleProfileSync(
-    value: unknown,
-    metadata: RabbitMessageMetadata,
-  ): Promise<void> {
-    const message = this.toSyncMessage(value);
-    const action = typeof message.action === 'string' ? message.action : '';
-    if (!['CREATE', 'UPDATE_EMAIL', 'UPDATE_ROLE', 'DELETE'].includes(action)) {
-      return;
-    }
-    const rawUserId =
-      typeof message.userId === 'string' ? message.userId : undefined;
-    const logContext = {
-      requestId: metadata.requestId ?? 'unknown',
-      queueName: metadata.queueName,
-      action,
-      ...(rawUserId ? { userId: rawUserId } : {}),
-    };
-
-    const userId = this.requiredString(message.userId, 'userId');
-    if (!/^[a-f0-9]{24}$/i.test(userId))
-      throw new InvalidProfileSyncMessage('Invalid userId');
-
-    if (action === 'CREATE') {
-      if (await this.users.exists(userId)) {
-        this.logger.info('rabbitmq_message_processed', {
-          ...logContext,
-          outcome: 'profile_already_exists',
-        });
-        return;
-      }
-      await this.users.create({
-        _id: userId,
-        username: this.requiredString(message.username, 'username'),
-        email: this.requiredString(message.email, 'email'),
-        role: normalizeUserRole(message.role),
-      });
-      this.profileReads.invalidate();
-      this.logger.info('rabbitmq_message_processed', {
-        ...logContext,
-        outcome: 'profile_created',
-      });
-      return;
-    }
-
-    if (action === 'DELETE') {
-      await this.users.deleteById(userId);
-      this.profileReads.invalidate();
-      this.logger.info('rabbitmq_message_processed', {
-        ...logContext,
-        outcome: 'profile_deleted',
-      });
-      return;
-    }
-
-    // UPDATE_EMAIL / UPDATE_ROLE: chỉ kiểm tra nội dung tin khi hồ sơ còn tồn tại.
-    if (!(await this.users.exists(userId))) {
-      this.logger.warn('rabbitmq_message_rejected', {
-        ...logContext,
-        reason: 'profile_not_found',
-      });
-      return;
-    }
-    if (action === 'UPDATE_EMAIL') {
-      await this.users.setEmail(
-        userId,
-        this.requiredString(message.email, 'email'),
-      );
-    } else {
-      await this.users.setRole(userId, normalizeUserRole(message.role));
-    }
-    this.profileReads.invalidate();
-    this.logger.info('rabbitmq_message_processed', {
-      ...logContext,
-      outcome: action === 'UPDATE_EMAIL' ? 'email_updated' : 'role_updated',
-    });
-  }
-
-  private toSyncMessage(value: unknown): ProfileSyncMessage {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-      throw new InvalidProfileSyncMessage(
-        'RabbitMQ profile sync message must be an object',
+  /** Chủ hồ sơ hoặc admin mới được xóa; không có hồ sơ cũng coi là xong. */
+  async deleteProfile(userId: string, viewer: AuthenticatedUser) {
+    if (viewer._id !== userId && viewer.role?.toLowerCase() !== Role.ADMIN) {
+      throw this.httpError(
+        HttpStatus.FORBIDDEN,
+        'Only the owner or an admin can delete this profile.',
       );
     }
-    return value;
-  }
-
-  private requiredString(value: unknown, field: string): string {
-    const normalized = typeof value === 'string' ? value : '';
-    if (!normalized)
-      throw new InvalidProfileSyncMessage(`${field} is required`);
-    return normalized;
+    await this.users.deleteById(userId);
+    this.profileReads.invalidate();
+    return { message: 'User profile deleted.' };
   }
 
   private httpError(status: HttpStatus, message: string): HttpException {

@@ -2,8 +2,6 @@ import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { type Connection, ConnectionStates } from 'mongoose';
 
-import { RabbitMQService } from '../rabbitmq/rabbitmq.service';
-
 export interface Health {
   status: 'ok' | 'error';
   service: 'user';
@@ -12,10 +10,7 @@ export interface Health {
 
 @Injectable()
 export class HealthService {
-  constructor(
-    @InjectConnection() private readonly mongo: Connection,
-    private readonly rabbitMQ: RabbitMQService,
-  ) {}
+  constructor(@InjectConnection() private readonly mongo: Connection) {}
 
   getLiveness(): Health {
     return { status: 'ok', service: 'user' };
@@ -25,7 +20,6 @@ export class HealthService {
     const dependencies: Record<string, 'up' | 'down'> = {
       mongodb:
         this.mongo.readyState === ConnectionStates.connected ? 'up' : 'down',
-      rabbitmq: this.rabbitMQ.isReady() ? 'up' : 'down',
     };
     const ready = Object.values(dependencies).every((state) => state === 'up');
     const result: Health = {
