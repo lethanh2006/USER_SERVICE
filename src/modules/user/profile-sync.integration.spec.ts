@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Connection, createConnection, Model, Types } from 'mongoose';
+import { Connection, createConnection, Model, Schema, Types } from 'mongoose';
 
 import {
   ProfileSyncState,
@@ -35,10 +35,12 @@ integration('User sync với MongoDB replica set thật', () => {
     connection = await createConnection(process.env.OUTBOX_TEST_MONGO_URL!, {
       dbName: `user_sync_test_${randomUUID().replaceAll('-', '')}`,
     }).asPromise();
-    users = connection.model<UserDocument>(User.name, UserSchema);
+    // Repository nhận Model<XDocument> như @InjectModel, còn schema là Schema<X>: bỏ kiểu
+    // của schema giống MongooseModule.forFeature, nếu không strictFunctionTypes báo lệch.
+    users = connection.model<UserDocument>(User.name, UserSchema as Schema);
     states = connection.model<ProfileSyncStateDocument>(
       ProfileSyncState.name,
-      ProfileSyncStateSchema,
+      ProfileSyncStateSchema as Schema,
     );
     service = new ProfileSyncService(new ProfileSyncRepository(users, states));
     await service.onModuleInit();
