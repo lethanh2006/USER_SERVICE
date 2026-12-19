@@ -4,7 +4,7 @@ Luồng HTTP: `main.ts` khởi động `AppModule` → `CoreModule` đăng ký m
 
 | Thư mục trong `src/common` | Trách nhiệm |
 | --- | --- |
-| `decorators/` | `CurrentUser` đọc `request.user`; `GatewayRoles` khai báo role của route. |
+| `decorators/` | `CurrentUser` đọc `request.user`; `Authenticated` và `Roles` khai báo route cần đăng nhập hoặc vai trò. |
 | `filters/` | Chuyển exception thành HTTP response và ghi log. |
 | `guards/` | Kiểm tra identity theo yêu cầu của từng route. |
 | `interfaces/` | Kiểu dữ liệu người dùng và request context. |
@@ -13,7 +13,7 @@ Luồng HTTP: `main.ts` khởi động `AppModule` → `CoreModule` đăng ký m
 | `security/` | Kiểm tra chữ ký và thời hạn của header do Gateway ký. |
 | `utils/` | Parse identity và chuẩn hóa lỗi. |
 
-`GatewayIdentityGuard` kiểm tra chữ ký, identity và role trước khi gán `request.user`; mọi route cần identity (kể cả `GET api/user/user/:id`) dùng chung guard này nên gọi thẳng vào User mà không có chữ ký sẽ bị 401. Các route tương thích trả profile công khai vẫn theo cấu hình guard hiện tại trong controller.
+`RolesGuard` (`common/guards/roles.guard.ts`) kiểm tra chữ ký, identity và role trước khi gán `request.user`; mọi route cần identity (kể cả `GET api/user/user/:id`) dùng chung guard này nên gọi thẳng vào User mà không có chữ ký sẽ bị 401. Các route tương thích trả profile công khai vẫn theo cấu hình guard hiện tại trong controller.
 
 Nghiệp vụ nằm ở `modules/user`; mọi truy vấn MongoDB nằm trong `user.repository.ts` (schema ở `schemas/`), bộ nhớ đệm hồ sơ dùng `ReadCache` ở `common/utils/read-cache.ts`. Gateway tạo hồ sơ qua `POST internal/create-profile` ngay sau khi Auth đăng ký và mỗi lần đăng nhập (chỉ tạo khi chưa có), xóa qua `DELETE internal/:id` sau khi Auth xóa tài khoản. Chỉ Gateway gọi User: Auth, Chat, Todo và Workschedule không gọi sang nữa, nên các route tương thích `GET internal/:id`, `POST internal/public-batch` và `POST internal/directory-batch` đã bỏ.
 
